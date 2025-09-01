@@ -1,0 +1,69 @@
+# --- GraphQL Schema (SDL) ---
+scalar DateTime
+
+"A user of the system"
+type User {
+  id: ID!
+  email: String!
+  name: String
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  sparkmaps: [Sparkmap!]!
+}
+
+"A map of sparks owned by a user"
+type Sparkmap {
+  id: ID!
+  title: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  owner: User!
+}
+
+# Root queries
+type Query {
+  hello(name: String = "World"): String!
+  version: String!
+  users: [User!]!
+  sparkmaps: [Sparkmap!]!
+  user(id: ID!): User
+  sparkmap(id: ID!): Sparkmap
+}
+
+input CreateUserInput {
+  email: String!
+  name: String
+}
+
+input CreateSparkmapInput {
+  title: String!
+  ownerId: ID!
+}
+
+type Mutation {
+  createUser(data: CreateUserInput!): User!
+  createSparkmap(data: CreateSparkmapInput!): Sparkmap!
+  linkRelatedSparkmaps(fromId: ID!, toId: ID!): Boolean!
+}
+
+type GraphStats {
+    nodes: Int!
+    relationships: Int!
+}
+
+extend type Query {
+    graphStats: GraphStats!
+}
+
+extend type Query {
+  relatedSparkmaps(sparkmapId: ID!, limit: Int = 5): [Sparkmap!]!
+}
+
+type Neo4jSparkmap {
+  id: ID!
+  title: String
+}
+
+extend type Query {
+  neo4jSparkmaps: [Neo4jSparkmap!]!
+}

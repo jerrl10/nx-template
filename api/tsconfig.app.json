@@ -1,0 +1,18 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "esModuleInterop": true,
+    "types": ["node"],
+    "outDir": "../dist/api",
+
+    "rootDir": "..",
+    "baseUrl": ".."
+  },
+  "include": [
+    "src/**/*.ts",
+    "../libs/data-access-prisma/src/**/*.ts"
+  ]
+}
