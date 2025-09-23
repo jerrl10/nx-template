@@ -8,13 +8,18 @@ import { prisma } from '@db/prisma/client';
 import { openNeo4jSession } from '@db/prisma/driver';
 import neo4j from 'neo4j-driver';
 
-function getAuthToken(call: any): string | null {
-  try {
-    const vals = call.metadata?.get?.('authorization') ?? [];
-    const raw = (vals[0] as string) || '';
-    const m = /^Bearer\s+(.+)$/i.exec(raw);
-    return m ? m[1] : null;
-  } catch { return null; }
+// Promise that resolves when the client cancels (deadline exceeded or manual cancel)
+function onCancel(call: any): Promise<void> {
+  return new Promise<void>((resolve) => {
+    // grpc-js emits 'cancelled' when client deadline exceeds or client cancels
+    call.on?.('cancelled', () => resolve());
+  });
+}
+
+// race a handler task against cancellation signal
+async function raceWithCancel<T>(call: any, task: Promise<T>): Promise<T> {
+  const cancelP = onCancel(call);
+  return (await Promise.race([task, cancelP.then(() => { throw { code: status.CANCELLED, details: 'client cancelled' }; })])) as T;
 }
 
 async function requireAuth(call: any): Promise<AuthClaims> {
@@ -57,14 +62,20 @@ const impl: SparkmapServiceServer = {
         const err: StatusObject = { code: status.INVALID_ARGUMENT, details: 'id is required' } as any;
         return callback(err, undefined);
       }
-      const sparkmap = await prisma.sparkmap.findUnique({ where: { id } });
-      if (!sparkmap) {
-        const err: StatusObject = { code: status.NOT_FOUND, details: 'Sparkmap not found' } as any;
-        return callback(err, undefined);
-      }
+      // Example: simulate some work you might do (e.g., extra lookups)
+      const work = (async () => {
+        // If you had multiple awaits, each could be raced or you can race a big Promise.all
+        const sparkmap = await prisma.sparkmap.findUnique({ where: { id } });
+        if (!sparkmap) {
+          throw { code: status.NOT_FOUND, details: 'Sparkmap not found' } as StatusObject;
+        }
+        return sparkmap;
+      })();
+    
+      const sparkmap = await raceWithCancel(call, work);
       callback(null, { sparkmap });
     } catch (e) {
-      callback(toGrpcError(e), undefined);
+      callback(toGrpcError(e, status.UNAVAILABLE), undefined);
     }
   }),
 
@@ -102,7 +113,7 @@ const impl: SparkmapServiceServer = {
     try {
       // auth
       const claims = await requireAuth(call);
-      
+
       const { id, limit } = call.request;
       if (!id) {
         const err: StatusObject = { code: status.INVALID_ARGUMENT, details: 'id is required' } as any;
