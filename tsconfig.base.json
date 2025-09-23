@@ -12,7 +12,8 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@db/prisma/*": ["libs/data-access-prisma/src/*"]
+      "@db/prisma/*": ["libs/data-access-prisma/src/*"],
+      "@proto/*": ["libs/proto/gen/*"],
     }
   }
 }

@@ -1,0 +1,145 @@
+import { Server, ServerCredentials, status, StatusObject } from '@grpc/grpc-js';
+import { verifyJwtHS256, headerFromMetadata, AuthClaims } from './auth';
+import {
+  SparkmapServiceService,
+  SparkmapServiceServer
+} from '@proto/sparkmap';
+import { prisma } from '@db/prisma/client';
+import { openNeo4jSession } from '@db/prisma/driver';
+import neo4j from 'neo4j-driver';
+
+function getAuthToken(call: any): string | null {
+  try {
+    const vals = call.metadata?.get?.('authorization') ?? [];
+    const raw = (vals[0] as string) || '';
+    const m = /^Bearer\s+(.+)$/i.exec(raw);
+    return m ? m[1] : null;
+  } catch { return null; }
+}
+
+async function requireAuth(call: any): Promise<AuthClaims> {
+  const raw = headerFromMetadata(call.metadata, 'authorization') ?? '';
+  const claims = await verifyJwtHS256(raw);
+  // Example authorization hook (uncomment if you want scope checks):
+  // const scopes = (claims.scope || '').split(' ').filter(Boolean);
+  // if (!scopes.includes('sparkmap:read')) throw { code: status.PERMISSION_DENIED, details: 'insufficient_scope' } as StatusObject;
+  return claims;
+}
+
+function toGrpcError(e: any, fallback = status.INTERNAL): StatusObject {
+  if (e && typeof e.code === 'number') return e as StatusObject;
+  return { code: fallback, details: e?.message ?? 'internal error' } as any;
+}
+
+// Optional: tiny helper to wrap handlers with logging/timing (poor-man’s interceptor)
+function wrap<T extends Function>(name: string, fn: T): T {
+  return (async function wrapped(this: any, ...args: any[]) {
+    const start = Date.now();
+    try {
+      // for unary handlers: (call, callback)
+      // for streaming: (call)
+      return await (fn as any).apply(this, args);
+    } finally {
+      console.log(`[gRPC] ${name} in ${Date.now() - start}ms`);
+    }
+  }) as any as T;
+}
+
+const impl: SparkmapServiceServer = {
+  // unary
+  getSparkmap: wrap('GetSparkmap', async (call, callback) => {
+    try {
+      // auth
+      const claims = await requireAuth(call);
+
+      const { id } = call.request;
+      if (!id) {
+        const err: StatusObject = { code: status.INVALID_ARGUMENT, details: 'id is required' } as any;
+        return callback(err, undefined);
+      }
+      const sparkmap = await prisma.sparkmap.findUnique({ where: { id } });
+      if (!sparkmap) {
+        const err: StatusObject = { code: status.NOT_FOUND, details: 'Sparkmap not found' } as any;
+        return callback(err, undefined);
+      }
+      callback(null, { sparkmap });
+    } catch (e) {
+      callback(toGrpcError(e), undefined);
+    }
+  }),
+
+  // unary
+  createSparkmap: wrap('CreateSparkmap', async (call, callback) => {
+    try {
+      // auth
+      const claims = await requireAuth(call);
+
+      const { title, ownerId } = call.request;
+      if (!title || !ownerId) {
+        const err: StatusObject = { code: status.INVALID_ARGUMENT, details: 'title and ownerId required' } as any;
+        return callback(err, undefined);
+      }
+      const created = await prisma.sparkmap.create({ data: { title, ownerId } });
+
+      // mirror to Neo4j (same id)
+      const session = openNeo4jSession();
+      try {
+        await session.run('MERGE (s:Sparkmap {id:$id}) SET s.title=$title', {
+          id: created.id, title: created.title
+        });
+      } finally {
+        await session.close();
+      }
+
+      callback(null, { sparkmap: created });
+    } catch (e) {
+      callback(toGrpcError(e), undefined);
+    }
+  }),
+
+  // unary (Neo4j → IDs → Prisma rows)
+  relatedSparkmaps: wrap('RelatedSparkmaps', async (call, callback) => {
+    try {
+      // auth
+      const claims = await requireAuth(call);
+      
+      const { id, limit } = call.request;
+      if (!id) {
+        const err: StatusObject = { code: status.INVALID_ARGUMENT, details: 'id is required' } as any;
+        return callback(err, undefined);
+      }
+
+      const session = openNeo4jSession();
+      try {
+        const safe = neo4j.int(Math.max(0, Math.min(100, (limit || 5))));
+        const res = await session.run(
+          'MATCH (s:Sparkmap {id:$id})-[:RELATED_TO]-(t:Sparkmap) RETURN t.id AS id LIMIT $limit',
+          { id, limit: safe }
+        );
+        const ids = res.records.map(r => r.get('id')).filter(Boolean);
+        const items = ids.length
+          ? await prisma.sparkmap.findMany({ where: { id: { in: ids } } })
+          : [];
+        callback(null, { items });
+      } finally {
+        await session.close();
+      }
+    } catch (e) {
+      callback(toGrpcError(e), undefined);
+    }
+  })
+};
+
+export function startGrpcServer(port = Number(process.env.GRPC_PORT || 50051)) {
+  const server = new Server();
+  server.addService(SparkmapServiceService, impl);
+  server.bindAsync(
+    `0.0.0.0:${port}`,
+    ServerCredentials.createInsecure(), // swap to TLS in prod
+    (err, boundPort) => {
+      if (err) throw err;
+      console.log(`[gRPC] listening on ${boundPort}`);
+      server.start();
+    }
+  );
+}

@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { resolvers } from './graphql/resolvers';
 import { createContext } from './context';
-
+import { startGrpcServer } from './grpc/sparkmap-server';
 
 function resolveSchemaPath(): string {
   const candidates = [
@@ -40,3 +40,6 @@ startStandaloneServer(server, {
     console.error('Failed to start Apollo Server:', err);
     process.exit(1);
   });
+
+// Start gRPC server as well
+startGrpcServer();

@@ -13,6 +13,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "../libs/data-access-prisma/src/**/*.ts"
+    "../libs/data-access-prisma/src/**/*.ts",
+    "../libs/proto/gen/**/*.ts"
   ]
 }

@@ -2,17 +2,23 @@
   "name": "@nx-template/source",
   "version": "0.0.0",
   "license": "MIT",
-  "scripts": {},
+  "scripts": {
+    "proto:clean": "rimraf libs/proto/gen && mkdir -p libs/proto/gen",
+    "proto:gen": "protoc -I libs/proto/src libs/proto/src/sparkmap.proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=libs/proto/gen --ts_proto_opt=env=node,outputServices=grpc-js,esModuleInterop=true,outputJsonMethods=false,useOptionals=messages"
+  },
   "private": true,
   "dependencies": {
     "@apollo/server": "^5.0.0",
     "@prisma/client": "^6.15.0",
     "graphql": "^16.11.0",
+    "jose": "^6.1.0",
     "neo4j-driver": "^5.28.1",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.8.0",
+    "@grpc/grpc-js": "^1.13.4",
+    "@grpc/proto-loader": "^0.8.0",
     "@nx/esbuild": "21.4.1",
     "@nx/eslint": "21.4.1",
     "@nx/eslint-plugin": "21.4.1",
@@ -35,8 +41,10 @@
     "nx": "21.4.1",
     "prettier": "^2.6.2",
     "prisma": "^6.15.0",
+    "rimraf": "^6.0.1",
     "ts-jest": "^29.4.0",
     "ts-node": "10.9.1",
+    "ts-proto": "^2.7.7",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2",
     "typescript-eslint": "^8.29.0"

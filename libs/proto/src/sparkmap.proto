@@ -1,0 +1,42 @@
+syntax = "proto3";
+package sparkmaps.v1;
+
+// Messages
+message Sparkmap {
+  string id = 1;
+  string title = 2;
+  string ownerId = 3;
+}
+
+message GetSparkmapRequest {
+  string id = 1;
+}
+
+message GetSparkmapResponse {
+  Sparkmap sparkmap = 1;
+}
+
+message CreateSparkmapRequest {
+  string title = 1;
+  string ownerId = 2;
+}
+
+message CreateSparkmapResponse {
+  Sparkmap sparkmap = 1;
+}
+
+message RelatedSparkmapsRequest {
+  string id = 1;
+  int32 limit = 2;
+}
+
+message RelatedSparkmapsResponse {
+  repeated Sparkmap items = 1;
+}
+
+// Service
+service SparkmapService {
+  rpc GetSparkmap(GetSparkmapRequest) returns (GetSparkmapResponse);
+  rpc CreateSparkmap(CreateSparkmapRequest) returns (CreateSparkmapResponse);
+  rpc RelatedSparkmaps(RelatedSparkmapsRequest) returns (RelatedSparkmapsResponse);
+}
