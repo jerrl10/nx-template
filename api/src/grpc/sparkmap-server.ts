@@ -7,6 +7,8 @@ import {
 import { prisma } from '@db/prisma/client';
 import { openNeo4jSession } from '@db/prisma/driver';
 import neo4j from 'neo4j-driver';
+import { logger } from './logger';
+import crypto from 'node:crypto';
 
 // Promise that resolves when the client cancels (deadline exceeded or manual cancel)
 function onCancel(call: any): Promise<void> {
@@ -36,16 +38,36 @@ function toGrpcError(e: any, fallback = status.INTERNAL): StatusObject {
   return { code: fallback, details: e?.message ?? 'internal error' } as any;
 }
 
-// Optional: tiny helper to wrap handlers with logging/timing (poor-man’s interceptor)
+function getHeader(md: any, key: string): string | undefined {
+  try { return md?.get?.(key)?.[0] as string | undefined; } catch { return undefined; }
+}
+
+function getRequestId(call: any): string {
+  return getHeader(call.metadata, 'x-request-id') || crypto.randomUUID();
+}
+
+function peerOf(call: any): string | undefined {
+  try { return call.getPeer?.(); } catch { return undefined; }
+}
+
+// Wrap handler with timing + structured logging
 function wrap<T extends Function>(name: string, fn: T): T {
   return (async function wrapped(this: any, ...args: any[]) {
+    const call = args[0]; // (call, callback) or (call)
+    const reqId = getRequestId(call);
+    const peer = peerOf(call);
+
     const start = Date.now();
+    logger.info({ msg: 'grpc.request', method: name, reqId, peer });
+
     try {
-      // for unary handlers: (call, callback)
-      // for streaming: (call)
       return await (fn as any).apply(this, args);
+    } catch (err) {
+      logger.error({ msg: 'grpc.error', method: name, reqId, err });
+      throw err;
     } finally {
-      console.log(`[gRPC] ${name} in ${Date.now() - start}ms`);
+      const ms = Date.now() - start;
+      logger.info({ msg: 'grpc.response', method: name, reqId, duration_ms: ms });
     }
   }) as any as T;
 }
